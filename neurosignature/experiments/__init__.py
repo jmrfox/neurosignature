@@ -2,5 +2,6 @@
 
 from .experiment import Experiment
 from .compare_systems import SystemComparator
+from .sweep_parameters import ParameterSweeper
 
-__all__ = ["Experiment", "SystemComparator"]
+__all__ = ["Experiment", "SystemComparator", "ParameterSweeper"]

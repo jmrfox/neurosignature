@@ -1,7 +1,5 @@
 """Summary statistics and descriptor computation."""
 
-from .statistics import compute_channel_statistics, compute_global_statistics
-from .spectral import compute_spectral_statistics
 from .scalar_descriptors import (
     ScalarDescriptor,
     BatchScalarDescriptor,
@@ -22,9 +20,6 @@ from .scalar_descriptors import (
 from .descriptors import VectorDescriptor, BatchVectorDescriptor
 
 __all__ = [
-    "compute_channel_statistics",
-    "compute_global_statistics",
-    "compute_spectral_statistics",
     "ScalarDescriptor",
     "BatchScalarDescriptor",
     "ReferenceMean",

@@ -1,164 +1,72 @@
-"""Parameter sweep experiments for descriptor characterization."""
+"""Sweep one parameter of the recurrent test system and record descriptors."""
+
+from typing import Dict, List
 
 import numpy as np
-from typing import List, Dict, Callable, Optional
-from neurosignature.systems.recurrent_system import ContinuousTimeRNN
+
+from neurosignature.inputs.input_generator import InputGenerator
+from neurosignature.summaries.descriptors import VectorDescriptor
 from neurosignature.systems.system_generator import SystemGenerator
-from neurosignature.simulation.simulator import Simulator
-from neurosignature.summaries.descriptors import DescriptorAssembler
 
 
 class ParameterSweeper:
-    """Sweep parameter values and characterize descriptor trajectories.
+    """Build a family of recurrent test systems and describe each one.
+
+    Every system in a sweep receives the same frozen input realisation, so
+    differences between descriptors come from the systems and not from the
+    input.
 
     Args:
-        system_generator: SystemGenerator for creating systems
-        descriptor_assembler: DescriptorAssembler for computing descriptors
-        simulator: Simulator for running systems
+        system_generator: Factory that builds the systems for each sweep.
+        input_gen: Generator for the shared input realisation.
+        descriptor: Maps one output ``TsdFrame`` to a descriptor vector.
     """
 
     def __init__(
         self,
         system_generator: SystemGenerator,
-        descriptor_assembler: DescriptorAssembler,
-        simulator: Simulator,
+        input_gen: InputGenerator,
+        descriptor: VectorDescriptor,
     ):
         self.system_generator = system_generator
-        self.descriptor_assembler = descriptor_assembler
-        self.simulator = simulator
+        self.input_gen = input_gen
+        self.descriptor = descriptor
 
-    def sweep_spectral_radius(
-        self,
-        radii: List[float],
-        input_currents: np.ndarray,
-    ) -> Dict:
-        """Sweep spectral radius and record descriptor changes.
+    def _run(self, name: str, values: List, systems: List, duration_ms: float) -> Dict:
+        inputs = self.input_gen.generate(duration_ms)
+        outputs = [system(inputs) for system in systems]
+        descriptors = np.array([self.descriptor.compute(out) for out in outputs])
+        return {
+            "parameter_name": name,
+            "parameter_values": values,
+            "systems": systems,
+            "inputs": inputs,
+            "outputs": outputs,
+            "descriptors": descriptors,
+        }
 
-        Args:
-            radii: List of spectral radius values to test
-            input_currents: Input currents for simulations
-
-        Returns:
-            Dictionary with radii, descriptors, and outputs
-        """
+    def sweep_spectral_radius(self, radii: List[float], duration_ms: float) -> Dict:
+        """Vary the spectral radius of the integration matrix."""
         systems = self.system_generator.generate_spectral_radius_sweep(radii)
+        return self._run("spectral_radius", radii, systems, duration_ms)
 
-        outputs_list = []
-        descriptors_list = []
-
-        for system in systems:
-            outputs, _ = self.simulator.run(input_currents)
-            outputs_list.append(outputs)
-
-            descriptor = self.descriptor_assembler.compute_descriptor(
-                outputs, self.simulator.dt_ms
-            )
-            descriptors_list.append(descriptor)
-
-        return {
-            "parameter_name": "spectral_radius",
-            "parameter_values": radii,
-            "systems": systems,
-            "outputs": outputs_list,
-            "descriptors": np.array(descriptors_list),
-        }
-
-    def sweep_sparsity(
-        self,
-        sparsities: List[float],
-        input_currents: np.ndarray,
-    ) -> Dict:
-        """Sweep sparsity and record descriptor changes.
-
-        Args:
-            sparsities: List of sparsity values to test
-            input_currents: Input currents for simulations
-
-        Returns:
-            Dictionary with sparsities, descriptors, and outputs
-        """
+    def sweep_sparsity(self, sparsities: List[float], duration_ms: float) -> Dict:
+        """Vary the sparsity of the recurrent matrices."""
         systems = self.system_generator.generate_sparsity_sweep(sparsities)
+        return self._run("sparsity", sparsities, systems, duration_ms)
 
-        outputs_list = []
-        descriptors_list = []
-
-        for system in systems:
-            outputs, _ = self.simulator.run(input_currents)
-            outputs_list.append(outputs)
-
-            descriptor = self.descriptor_assembler.compute_descriptor(
-                outputs, self.simulator.dt_ms
-            )
-            descriptors_list.append(descriptor)
-
-        return {
-            "parameter_name": "sparsity",
-            "parameter_values": sparsities,
-            "systems": systems,
-            "outputs": outputs_list,
-            "descriptors": np.array(descriptors_list),
-        }
-
-    def sweep_timescales(
-        self,
-        tau_ranges: List[tuple],
-        input_currents: np.ndarray,
-    ) -> Dict:
-        """Sweep timescale ranges and record descriptor changes.
-
-        Args:
-            tau_ranges: List of (min_tau, max_tau) tuples
-            input_currents: Input currents for simulations
-
-        Returns:
-            Dictionary with tau ranges, descriptors, and outputs
-        """
+    def sweep_timescales(self, tau_ranges: List[tuple], duration_ms: float) -> Dict:
+        """Vary the range of per-unit time constants."""
         systems = self.system_generator.generate_timescale_sweep(tau_ranges)
+        return self._run("timescale_range", tau_ranges, systems, duration_ms)
 
-        outputs_list = []
-        descriptors_list = []
-
-        for system in systems:
-            outputs, _ = self.simulator.run(input_currents)
-            outputs_list.append(outputs)
-
-            descriptor = self.descriptor_assembler.compute_descriptor(
-                outputs, self.simulator.dt_ms
-            )
-            descriptors_list.append(descriptor)
-
-        return {
-            "parameter_name": "timescale_range",
-            "parameter_values": tau_ranges,
-            "systems": systems,
-            "outputs": outputs_list,
-            "descriptors": np.array(descriptors_list),
-        }
-
-    def compute_descriptor_derivatives(
-        self,
-        sweep_result: Dict,
-    ) -> np.ndarray:
-        """Compute approximate derivatives of descriptors w.r.t. parameter.
-
-        Uses finite differences between adjacent parameter values.
-
-        Args:
-            sweep_result: Output from a sweep method
+    @staticmethod
+    def compute_descriptor_derivatives(sweep_result: Dict) -> np.ndarray:
+        """Finite-difference slope of each descriptor with respect to the parameter.
 
         Returns:
-            Derivative matrix, shape (n_params-1, descriptor_dim)
+            Array of shape ``(n_values - 1, descriptor_dim)``.
         """
-        descriptors = sweep_result["descriptors"]
-        params = np.array(sweep_result["parameter_values"])
-
-        # Compute parameter differences
-        d_params = np.diff(params)
-
-        # Compute descriptor differences
-        d_descriptors = np.diff(descriptors, axis=0)
-
-        # Divide for derivatives
-        derivatives = d_descriptors / d_params[:, np.newaxis]
-
-        return derivatives
+        descriptors = np.asarray(sweep_result["descriptors"])
+        params = np.asarray(sweep_result["parameter_values"], dtype=float)
+        return np.diff(descriptors, axis=0) / np.diff(params)[:, np.newaxis]

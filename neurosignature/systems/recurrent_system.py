@@ -3,7 +3,8 @@
 import numpy as np
 import pynapple as nap
 from typing import Union, Callable
-from neurosignature.math import relu, softplus, alpha_kernel
+from neurosignature.math import relu, softplus
+from neurosignature.inputs.filtering import events_to_currents
 
 
 class ContinuousTimeRNN:
@@ -180,18 +181,13 @@ class ContinuousTimeRNN:
         # Determine duration from the TsGroup time support
         support = ts_group.time_support
         duration_ms = float((support["end"][0] - support["start"][0]) * 1000.0)
-        n_steps = int(duration_ms / self.dt_ms)
-        t_grid = np.arange(n_steps) * self.dt_ms
+        n_steps = int(round(duration_ms / self.dt_ms))
 
-        # Build continuous current matrix via alpha kernel (n_steps, n_inputs)
-        currents = np.zeros((n_steps, self.n_inputs))
-        keys = sorted(ts_group.keys())
-        for col_idx, key in enumerate(keys):
-            ts = ts_group[key]
-            times_ms = ts.index * 1000.0
-            for event_time in times_ms:
-                dt_vec = t_grid - event_time
-                currents[:, col_idx] += alpha_kernel(dt_vec, self.tau_syn_ms)
+        # Continuous current matrix (n_steps, n_inputs): one convolution per
+        # channel with the alpha kernel.
+        currents = events_to_currents(
+            ts_group, duration_ms, self.dt_ms, self.tau_syn_ms
+        )
 
         # Euler integration
         h = self.reset_state()
