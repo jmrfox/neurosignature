@@ -3,6 +3,7 @@
 import time
 
 import numpy as np
+import pytest
 import pynapple as nap
 
 from neurosignature.inputs.filtering import bin_events, events_to_currents
@@ -56,3 +57,25 @@ def test_filtering_many_events_is_fast():
     elapsed = time.perf_counter() - start
     assert current.shape == (20_000, 50)
     assert elapsed < 1.0
+
+
+def _per_event_formula(times_ms, duration_ms, dt_ms, tau_ms):
+    """The original method: evaluate the alpha kernel at every grid time for every event."""
+    t_grid = np.arange(int(round(duration_ms / dt_ms))) * dt_ms
+    out = np.zeros_like(t_grid)
+    for e in times_ms:
+        x = (t_grid - e) / tau_ms
+        out += np.where(x > 0, x * np.exp(-x), 0.0)
+    return out
+
+
+@pytest.mark.parametrize("dt_ms,tau_ms", [(0.1, 5.0), (1.0, 5.0), (0.5, 1.0), (1.0, 10.0)])
+def test_fast_filtering_matches_the_per_event_formula_for_events_between_grid_points(dt_ms, tau_ms):
+    rng = np.random.default_rng(3)
+    duration_ms = 300.0
+    times = np.sort(rng.uniform(0, duration_ms, 200))
+    fast = events_to_currents([times], duration_ms, dt_ms, tau_ms)[:, 0]
+    slow = _per_event_formula(times, duration_ms, dt_ms, tau_ms)
+    # The only difference left is the kernel being cut off after 20 time
+    # constants, where it is below 1e-7 of its peak.
+    np.testing.assert_allclose(fast, slow, rtol=0, atol=1e-6 * slow.max())

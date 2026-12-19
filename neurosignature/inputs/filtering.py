@@ -1,10 +1,9 @@
 """Turn input event times into binned counts and smooth input currents.
 
 The slow approach evaluates the synaptic kernel over the whole time grid
-once for every event.  Here each channel's events are first counted in
-time bins, and the counts are then convolved once with a sampled kernel.
-An event inside a bin is treated as if it happened at the start of that
-bin, so timing is resolved to ``dt_ms``.
+once for every event.  ``events_to_currents`` gives the same values with
+two convolutions per channel (see its docstring).  ``bin_events`` counts
+events per time bin; an event inside a bin is counted in that bin.
 """
 
 from typing import List, Sequence, Union
@@ -72,6 +71,14 @@ def events_to_currents(
     The kernel is alpha(t) = (t / tau) exp(-t / tau) for t >= 0, so a single
     event produces a bump that peaks at 1/e, ``tau_ms`` after the event.
 
+    The result equals evaluating the kernel at every grid time for every
+    event, including events that fall between grid points, but it costs two
+    convolutions per channel instead of one kernel evaluation per event.
+    It uses the identity, for an event a delay d before grid point m,
+    alpha(j dt + d) = exp(-d/tau) alpha(j dt) + (d/tau) exp(-d/tau) exp(-j dt/tau),
+    so each event adds a weight to an alpha-kernel train and another to an
+    exponential-kernel train, both starting at grid point m.
+
     Args:
         events: Event times per channel (``TsGroup`` or list of arrays in ms).
         duration_ms: Length of the output in milliseconds.
@@ -83,13 +90,28 @@ def events_to_currents(
     Returns:
         Array of shape ``(n_steps, n_channels)``.
     """
-    counts = bin_events(events, duration_ms, dt_ms).astype(float)
-    n_steps = counts.shape[0]
+    n_steps = int(round(duration_ms / dt_ms))
+    times = event_times_ms(events)
+    w_alpha = np.zeros((n_steps, len(times)))
+    w_exp = np.zeros((n_steps, len(times)))
+    for col, t in enumerate(times):
+        if t.size == 0:
+            continue
+        m = np.ceil(t / dt_ms - 1e-9).astype(np.int64)  # first grid point at or after the event
+        d = np.maximum(m * dt_ms - t, 0.0)  # delay from the event to that grid point
+        keep = (m >= 0) & (m < n_steps)
+        m, d = m[keep], d[keep]
+        decay = np.exp(-d / tau_ms)
+        w_alpha[:, col] = np.bincount(m, weights=decay, minlength=n_steps)
+        w_exp[:, col] = np.bincount(m, weights=(d / tau_ms) * decay, minlength=n_steps)
+    if len(times) == 0 or n_steps == 0:
+        return w_alpha
     n_kernel = min(n_steps, int(np.ceil(kernel_length_tau * tau_ms / dt_ms)) + 1)
-    kernel = alpha_kernel(np.arange(n_kernel) * dt_ms, tau_ms)
-    if counts.shape[1] == 0 or n_steps == 0:
-        return counts
-    out = oaconvolve(counts, kernel[:, None], mode="full", axes=0)[:n_steps]
+    t_k = np.arange(n_kernel) * dt_ms
+    k_alpha = alpha_kernel(t_k, tau_ms)
+    k_exp = np.exp(-t_k / tau_ms)
+    out = oaconvolve(w_alpha, k_alpha[:, None], mode="full", axes=0)[:n_steps]
+    out += oaconvolve(w_exp, k_exp[:, None], mode="full", axes=0)[:n_steps]
     # Convolution by FFT leaves tiny round-off where the exact answer is 0.
     out[np.abs(out) < 1e-12] = 0.0
     return out
