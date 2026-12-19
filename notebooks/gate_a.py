@@ -406,8 +406,9 @@ print("Firing rates of the re-wired copy (Hz):", ctrl.rates_hz()[1])
 #   p = 0.005 (the smallest possible value with 199 shuffles). For the two
 #   pairs the baseline cannot separate: `point` versus `two_layer` with
 #   accuracy 1.00, and `bs_clustered` versus `bs_spread` with accuracy 0.83.
-#   The 0.83 is the accuracy for a single 4-second trial; longer or pooled
-#   trials were not tested. Adding the reference-input firing rate to the baseline does
+#   Each classified trial is one frozen input and one noise repeat, run for
+#   4 seconds at each of the 10 family points (40 seconds of simulated
+#   time); longer or pooled trials were not tested. Adding the reference-input firing rate to the baseline does
 #   not change these verdicts.
 # * **E4 holds.** The firing rate on the reference input alone separates
 #   none of the pairs (accuracies 0.35 to 0.44, p ≥ 0.68), so the
@@ -421,9 +422,11 @@ print("Firing rates of the re-wired copy (Hz):", ctrl.rates_hz()[1])
 #   far from `bs_spread` at clustering 0 (1.21 ± 0.09) and stays between 1.2
 #   and 1.8 as clustering grows. On one frozen input, any change in which
 #   channel lands where changes the spike times. So the right floor for
-#   paired distances is a re-wired copy, not a second noise repeat; above
-#   that floor, clustered versus spread is clearly separated from
-#   clustering 0.5 on.
+#   paired distances is a re-wired copy, not a second noise repeat. This
+#   floor was chosen after E5 failed, so it is a lesson for the next
+#   experiment rather than a pre-stated test. Above it, clustered versus
+#   spread is clearly separated from clustering 0.5 on (2.76 ± 0.27 against
+#   1.26 ± 0.07 at clustering 0.5; 4.30 ± 0.43 against 1.84 ± 0.08 at 1).
 # * **GLM cross-prediction agrees.** Every neuron's held-out spikes are
 #   predicted best by its own model (for example `bs_clustered`: 2.35 bits
 #   per spike by its own model against −0.03 by the `bs_spread` model).
