@@ -2,270 +2,91 @@
 
 A framework for **functional system identification of dynamical neural operators**.
 
-The central product of this framework is the **system identification (SI) pipeline**: drive an arbitrary dynamical operator with stochastic synaptic-like inputs, compress its output traces into a fixed-dimensional descriptor, and compare operators via functional distance metrics. The dynamical system model is deliberately interchangeable — the current implementation uses a **Continuous-Time RNN (CTRNN)** as a lightweight, controllable test model. Future targets include graph-diffusion systems, cable-equation surrogates, and full morphological simulations (e.g., Arbor).
+neurosignature compares dynamical systems, such as model neurons, by what they compute. Every system receives the same frozen inputs drawn from a family of structured random inputs, and the systems are compared by their spike outputs: how the output changes across the family, how far apart the spike trains of two systems are on the same input, and how well a simple fitted model of one system predicts another. Every result is checked against a simple baseline (firing-rate versus current curve, input resistance and membrane time constant). The long-term target is the owl's space-specific neurons and the question of whether their toric spines change what they compute.
 
 ## Overview
 
-The core scientific question: *Can neuronal structures be compared in terms of their dynamical computational behavior, rather than only their geometry?*
+The central question: *can neurons be compared by what they compute, rather than only by their shape?*
 
-Or equivalently: *Can we define a meaningful geometry on neural systems induced by their input-output dynamics?*
-
-### The Pipeline
-
-Given a dynamical system $F_\theta$ parameterised by $\theta$:
+Version 2 answers it with **spike outputs on identical frozen inputs**:
 
 ```
-Θ
-  ↓
-Generate dynamical system F_θ
-  ↓
-Generate stochastic inputs U
-  ↓
-Simulate outputs V
-  ↓
-Compute summary statistics W(V)
-  ↓
-Compute system descriptors S(F_θ)
-  ↓
-Compute distances D(F_θ1, F_θ2)
+input family (axes: rate, clustering, synchrony, E/I ratio)
+  -> frozen input realisations (one seed = one input, replayed to every system)
+  -> each system's spike trains (several noise repeats per input)
+  -> signature: response surface over the family, spike-train distances,
+     cross-prediction by fitted Poisson GLMs
+  -> must separate systems beyond the baseline
+     (f-I curve, input resistance, membrane time constant)
 ```
 
-## Core Features
+* **Input families** (`neurosignature.inputs.StructuredInputFamily`): random input spike trains whose statistics are set by named axes. The mean excitatory rate never changes with the other axes, so the total drive is the same everywhere in the family.
+* **Systems** (`neurosignature.systems`): anything with `run(inputs, seed=...)` returning a `SimulationResult` (spikes as a pynapple `TsGroup`, voltage optional). Included are three spiking test neurons with differences known by design (`LIFNeuron`, `TwoLayerNeuron`, `BallAndStickNeuron` with clustered or spread synapses) and the older `ContinuousTimeRNN`, a fast voltage-only test system.
+* **Paired comparison** (`neurosignature.experiments.run_paired`): every system on the same frozen inputs and noise seeds. Gives firing rates, Schreiber reliability, and van Rossum or Schreiber distances above the noise floor.
+* **Fitted model** (`neurosignature.models.PoissonGLM`): a Poisson generalised linear model of each system, and cross-prediction between systems in bits per spike.
+* **Baseline** (`neurosignature.baseline.measure_baseline`): f-I curve, input resistance and membrane time constant by somatic current injection.
+* **Separation test** (`neurosignature.experiments.compare_to_baseline`): cross-validated classification with a permutation test, for signature features and for baseline features.
 
-### 1. Dynamical System Model (Current Test Model: CTRNN)
+## Quick Start
 
-**Passive subthreshold dynamical operator** — a CTRNN used as a controllable surrogate for neuronal membrane dynamics during SI pipeline development. It is not the scientific focus; its role is to produce realistic-looking, parameterically varied traces for validating the pipeline.
+```python
+from neurosignature.inputs import InputLayout, StructuredInputFamily
+from neurosignature.systems import LIFNeuron, BallAndStickNeuron
+from neurosignature.experiments import run_paired
+from neurosignature.baseline import measure_baseline
 
-**Hidden state dynamics:**
+layout = InputLayout(n_groups=8, synapses_per_group=8, n_inhibitory=16)
+family = StructuredInputFamily(layout, duration_ms=2000.0)
+points = StructuredInputFamily.grid(clustering=[0.0, 1.0], ei_ratio=[0.25])
 
-$$\frac{dh}{dt} = -\Lambda h + g \, W_{\text{prop}} \, \phi\!\left(W_{\text{int}} \, h\right) + W_u \, u$$
+systems = {
+    "point": LIFNeuron(layout),
+    "clustered": BallAndStickNeuron(layout, placement="clustered"),
+    "spread": BallAndStickNeuron(layout, placement="spread"),
+}
+run = run_paired(systems, family, points, input_seeds=[0, 1], n_noise=3)
+print(run.rates_hz())                     # (systems, points)
+print(run.excess_distance("van_rossum", tau_ms=10.0)["mean"])
+print(measure_baseline(systems["point"], n_repeats=2).features())
+```
 
-**Output equation:**
+The full Gate A experiment is `neurosignature.experiments.gate_a.run_gate_a`; the notebook `notebooks/gate_a.ipynb` (paired with `notebooks/gate_a.py` by jupytext) runs it and shows the result.
 
-$$v(t) = V_{\text{rest}} + \eta(W_o \, h)$$
-
-- **State:** $h(t) \in \mathbb{R}^{N_H}$ — deviations from equilibrium
-- **Inputs:** $u(t) \in \mathbb{R}^{N_S}$ — synaptic drive channels
-- **Outputs:** $v(t) \in \mathbb{R}^{N_C}$ — voltage-like traces around $V_{\text{rest}}$
-
-Key properties:
-
-- $-\Lambda h$ leak term drives activity back to baseline ($v \to V_{\text{rest}}$ when $u=0$)
-- Split recurrent structure: $W_{\text{int}}$ (latent mixing) + $W_{\text{prop}}$ (propagation)
-- $W_u u$ is **not** scaled by $g$, so passive systems ($g=0$) still respond to input
-- Global gain $g$ controls recurrent regime: passive ($g \approx 0$–$0.1$), active ($g \approx 0.3$–$1.0$)
-- Independent spectral radii $r_{\text{int}} = \rho(W_{\text{int}})$ and $r_{\text{prop}} = \rho(W_{\text{prop}})$
-- Heterogeneous per-unit timescales $\tau_i \sim \text{LogUniform}(10\text{ ms},\, 100\text{ ms})$
-- Polarity modes determined by $\eta$: **bipolar** ($\eta=\mathbf{1}$), **excitatory** ($\eta=+\text{ReLU}$), **inhibitory** ($\eta=-\text{ReLU}$)
-
-### 2. Input Generation
-
-**Master Poisson process** with synaptic kernel filtering:
-
-- Global event stream: $N(t) \sim \text{Poisson}(\lambda_{max})$
-- Channel routing: $P \in \mathbb{R}^{N_S}$ with $\sum_i P_i = 1$
-- **Alpha synaptic kernel:**
-  $$\alpha(t) = H(t) \cdot \frac{t}{\tau_s} \cdot \exp\left(-\frac{t}{\tau_s}\right)$$
-
-### 3. Summary Statistics & Descriptors
-
-Multi-level descriptor computation:
-
-**Per-channel statistics:**
-
-- Mean, variance, RMS, skewness, kurtosis
-
-**Global statistics:**
-
-- Pairwise correlations
-- Covariance eigenvalues
-- Autocorrelation decay
-- Approximate entropy
-
-**Spectral features:**
-
-- Dominant frequencies (FFT)
-- Spectral centroid and entropy
-- Frequency band power ratios
-
-All concatenated into fixed-length descriptor vector $S(F_\theta) \in \mathbb{R}^K$.
-
-### 4. Distance Metrics
-
-- **Euclidean:** $D = \|S_1 - S_2\|_2$
-- **Cosine:** $D = 1 - S_1 \cdot S_2 / \|S_1\|_2 \|S_2\|_2$
-- **Mahalanobis:** $D = \sqrt{(S_1 - S_2)^T \Sigma^{-1} (S_1 - S_2)}$
-
-### 5. Visualization
-
-- PCA, t-SNE, UMAP embeddings of descriptor space
-- Distance matrix heatmaps
-- Trace visualization
+The older voltage-descriptor pipeline (`Experiment`, `SystemComparator`, `VectorDescriptor`) is still available; see `notebooks/simple_comparison.py`.
 
 ## Architecture
 
 ```
 neurosignature/
-├── systems/              # Dynamical system models
-│   ├── recurrent_system.py      # ContinuousTimeRNN
-│   └── system_generator.py      # Factory for generating ensembles
-├── inputs/               # Input generation
-│   ├── poisson_generator.py     # Master Poisson + routing
-│   └── synaptic_kernel.py       # Alpha function filtering
-├── simulation/           # Simulation engine
-│   └── simulator.py             # Euler integration
-├── summaries/            # Descriptor computation
-│   ├── statistics.py            # Basic & global statistics
-│   ├── spectral.py              # FFT-based features
-│   └── descriptors.py           # Descriptor assembly
-├── metrics/              # Distance computation
-│   └── distances.py
-├── experiments/          # Experimental pipelines
-│   ├── compare_systems.py       # Pairwise system comparison
-│   └── sweep_parameters.py      # Parameter sensitivity
-└── visualization/        # Plotting & embeddings
-    ├── plotting.py
-    └── embeddings.py
+├── inputs/        families.py (input families), filtering.py (binning, alpha-kernel filtering),
+│                  poisson_generator.py, input_generator.py, synaptic_kernel.py
+├── systems/       spiking.py (test neurons), recurrent_system.py (CTRNN), system_generator.py
+├── metrics/       spike_trains.py (van Rossum, Schreiber), distances.py (descriptor distances)
+├── models/        glm.py (Poisson GLM, cross-prediction)
+├── baseline.py    f-I curve, input resistance, membrane time constant
+├── experiments/   paired.py, separation.py, calibration.py, gate_a.py,
+│                  experiment.py, compare_systems.py, sweep_parameters.py
+├── summaries/     scalar and vector descriptors of voltage traces
+└── visualization/ plotting and embeddings
 ```
 
-## Quick Start
+Research notes live in `docs/research/` (start with `literature-check.html`).
 
-### Generate a System and Simulate
-
-```python
-from neurosignature.systems import SystemGenerator
-from neurosignature.inputs import PoissonGenerator, SynapticKernel
-from neurosignature.simulation import Simulator
-
-# Create a passive test system via the factory
-generator = SystemGenerator(n_hidden=64, n_inputs=25, n_outputs=32)
-system = generator.generate_passive_system(
-    g=0.1,
-    r_int=0.5,
-    r_prop=0.1,
-    sparsity=0.1,
-    polarity="bipolar",
-    seed=42,
-)
-
-# Generate Poisson input
-gen = PoissonGenerator(n_channels=25, lambda_max=100.0, seed=42)
-events = gen.generate_events(duration_ms=10000.0, dt_ms=1.0)
-
-# Convert to synaptic currents
-kernel = SynapticKernel(tau_s=10.0, dt_ms=1.0)
-inputs = kernel.generate_input_currents(events, duration_ms=10000.0)
-
-# Simulate
-sim = Simulator(system, dt_ms=1.0)
-outputs, states = sim.run(inputs)
-print(f"Output shape: {outputs.shape}")  # (10000, 32)
-```
-
-### Compute Descriptors
-
-```python
-from neurosignature.summaries import DescriptorAssembler
-
-assembler = DescriptorAssembler()
-descriptor = assembler.compute_descriptor(outputs, dt_ms=1.0)
-print(f"Descriptor dimension: {len(descriptor)}")
-```
-
-### Compare Systems
-
-```python
-from neurosignature.systems import SystemGenerator
-from neurosignature.experiments import SystemComparator
-
-# Generate a diverse ensemble (random r_int, r_prop, g, sparsity)
-generator = SystemGenerator(n_hidden=64, n_inputs=25, n_outputs=32)
-systems = generator.generate_ensemble(n_systems=20)
-
-# Compare pairwise using shared input realization
-comparator = SystemComparator(sim, assembler)
-result = comparator.compare_with_shared_input(systems, inputs)
-print(f"Distance matrix shape: {result['distance_matrix'].shape}")
-```
-
-### Visualize
-
-```python
-from neurosignature.visualization import compute_pca, plot_embedding
-
-embedded, pca = compute_pca(result['descriptors'])
-fig = plot_embedding(embedded, title="System Descriptor Space (PCA)")
-```
-
-See `notebooks/exploration.ipynb` for a complete walkthrough.
-
-## Default Parameters
-
-| Parameter | Value | Description |
-|-----------|-------|-------------|
-| $N_S$ | 25 | Input channels |
-| $N_H$ | 64 | Hidden dimensions |
-| $N_C$ | 32 | Output channels |
-| $g$ | 0.1 | Global recurrent gain |
-| $r_{\text{int}}$ | 0.5 | Spectral radius of $W_{\text{int}}$ |
-| $r_{\text{prop}}$ | 0.1 | Spectral radius of $W_{\text{prop}}$ |
-| sparsity | 0.1 | Recurrent matrix sparsity |
-| $V_{\text{rest}}$ | −65 mV | Resting membrane potential |
-| $\tau_i$ | LogUniform(10–100 ms) | Per-unit timescales |
-| $dt$ | 1 ms | Integration step |
-| $T$ | 10 s | Simulation duration |
-| $\lambda_{max}$ | 100 Hz | Poisson rate |
-| $\tau_s$ | 10 ms | Synaptic decay |
-
-## Installation
-
-<!-- TODO: Add installation instructions -->
-```bash
-# Placeholder - to be added
-```
-
-## Development
-
-<!-- TODO: Add development setup -->
-```bash
-# Placeholder - to be added
-```
-
-## Testing
+## Installation and testing
 
 ```bash
-uv run pytest tests/ -v
+uv sync --extra viz          # matplotlib etc. for the notebooks
+uv run pytest
+uv run --extra viz jupytext --sync notebooks/gate_a.py
 ```
 
-## Validation
+The spiking neurons' time-step loop is compiled with numba, so the first run of a session spends a few seconds compiling it.
 
-The SI pipeline is validated progressively across three dynamical regimes of the test model:
+## The recurrent test system (CTRNN)
 
-| Regime | Gain $g$ | Recurrence | Expected behavior |
-|--------|----------|------------|-------------------|
-| **Passive** | 0–0.1 | weak | stable dissipative filtering, EPSP-like traces |
-| **Weakly active** | 0.2–0.4 | moderate | nonlinear amplification, longer memory |
-| **Strongly active** | 0.5–1.0 | dominant | oscillatory transients, high dynamical dimensionality |
+$$\frac{dh}{dt} = -\Lambda h + g \, W_{\text{prop}} \, \phi\!\left(W_{\text{int}} \, h\right) + W_u \, u, \qquad v(t) = V_{\text{rest}} + \eta(W_o \, h)$$
 
-Within each regime the framework is expected to recover known differences between:
-
-- Sparse vs dense connectivity systems
-- Fast vs slow timescale distributions
-- Low vs high integration spectral radius ($r_{\text{int}}$)
-- Low vs high recurrent gain ($g$)
-
-See `notebooks/exploration.ipynb` for validation experiments.
-
-## Long-Term Extensions
-
-The CTRNN is a development scaffold. Once the SI pipeline is validated, the system model is intended to be replaced by progressively more realistic operators:
-
-- **Graph-diffusion / cable surrogates:** Lightweight morphology-dependent operators
-- **Arbor simulations:** Full multi-compartment biophysical models driven through the same pipeline
-- **SWC morphologies:** Real reconstructed neuron geometries as the dynamical operator
-- **Spiking dynamics:** Thresholding, reset, spike-triggered adaptation
-- **Plasticity:** Topology changes, synapse growth/removal during simulation
-- **Learned embeddings:** Autoencoders, contrastive learning, neural operators for functional geometry
+A passive, voltage-only operator kept as a fast test system. Its input events are filtered with an alpha-shaped synaptic kernel, one convolution per channel.
 
 ## License
 
