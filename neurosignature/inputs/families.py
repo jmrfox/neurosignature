@@ -153,10 +153,14 @@ class StructuredInputFamily:
     def realize(self, point: Dict[str, float], seed: int) -> nap.TsGroup:
         """Draw one frozen realisation at ``point``.
 
-        The random numbers are drawn in a fixed order that does not depend
-        on the axis values, so two points with the same seed share their
-        randomness ("common random numbers").  This makes differences
-        between points less noisy.
+        Two points drawn with the same seed share their random numbers
+        ("common random numbers"), which makes differences between points
+        less noisy.  Every random array has a fixed size (one value per time
+        step) and comes from its own stream, so its values do not depend on
+        the axis values; the axes only set the thresholds the values are
+        compared with.  For example, raising ``rate_hz`` keeps every event
+        and adds new ones, and a change of ``clustering`` keeps the events in
+        windows whose rate does not fall.
 
         Args:
             point: Axis values; axes left out take ``defaults``.
@@ -174,17 +178,20 @@ class StructuredInputFamily:
         p = rates * dt / 1000.0  # probability of an event per step
         s = v["synchrony"]
 
+        def draws(rng):
+            return rng.random(n_steps, dtype=np.float32), rng.random(n_steps)
+
         times: List[np.ndarray] = []
         for g in range(lay.n_groups):
-            rng = np.random.default_rng([seed, 1, g])
-            mother_u = rng.random(n_steps, dtype=np.float32)
+            mother_u, mother_offset = draws(np.random.default_rng([seed, 1, g]))
             mother_steps = np.flatnonzero(mother_u < p[:, g])
-            for _ in range(lay.synapses_per_group):
-                copy_u = rng.random(mother_steps.size, dtype=np.float32)
-                own_u = rng.random(n_steps, dtype=np.float32)
-                own_offset = rng.random(n_steps, dtype=np.float32)
-                jitter = rng.normal(0.0, self.jitter_ms, mother_steps.size)
-                copies = mother_steps[copy_u < s] * dt + jitter[copy_u < s]
+            for k in range(lay.synapses_per_group):
+                rng = np.random.default_rng([seed, 1, g, k])
+                own_u, own_offset = draws(rng)
+                copy_u = rng.random(n_steps, dtype=np.float32)
+                jitter = rng.normal(0.0, self.jitter_ms, n_steps)
+                copied = mother_steps[copy_u[mother_steps] < s]
+                copies = (copied + mother_offset[copied]) * dt + jitter[copied]
                 own_steps = np.flatnonzero(own_u < (1.0 - s) * p[:, g])
                 own = (own_steps + own_offset[own_steps]) * dt
                 t = np.sort(np.concatenate([copies, own]))
@@ -192,10 +199,11 @@ class StructuredInputFamily:
 
         if lay.n_inhibitory:
             inh_rate = v["ei_ratio"] * v["rate_hz"] * lay.n_excitatory / lay.n_inhibitory
-            rng = np.random.default_rng([seed, 2])
-            for _ in range(lay.n_inhibitory):
-                n = rng.poisson(inh_rate * self.duration_ms / 1000.0)
-                times.append(np.sort(rng.uniform(0.0, self.duration_ms, n)))
+            p_inh = inh_rate * dt / 1000.0
+            for k in range(lay.n_inhibitory):
+                u, offset = draws(np.random.default_rng([seed, 2, k]))
+                steps = np.flatnonzero(u < p_inh)
+                times.append((steps + offset[steps]) * dt)
 
         epoch = nap.IntervalSet(start=0.0, end=self.duration_ms, time_units="ms")
         return nap.TsGroup(

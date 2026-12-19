@@ -95,3 +95,28 @@ def test_grid_lists_every_combination_of_axis_values():
     points = StructuredInputFamily.grid(clustering=[0.0, 1.0], synchrony=[0.0, 0.5, 1.0])
     assert len(points) == 6
     assert {"clustering": 1.0, "synchrony": 0.5} in points
+
+
+def _shared_fraction(a, b, channels):
+    """Share of the events of ``a`` (on the given channels) that also occur in ``b``."""
+    shared = total = 0
+    for ch in channels:
+        ta, tb = np.asarray(a[ch].index), np.asarray(b[ch].index)
+        total += ta.size
+        shared += np.isin(ta, tb).sum()
+    return shared / total
+
+
+def test_points_with_the_same_seed_share_their_random_draws():
+    fam = _family()
+    exc = range(LAYOUT.n_excitatory)
+    lo = fam.realize({"rate_hz": 10.0}, seed=0)
+    hi = fam.realize({"rate_hz": 11.0}, seed=0)
+    # Raising the rate only adds events: every event at 10 Hz is kept at 11 Hz.
+    assert _shared_fraction(lo, hi, exc) == 1.0
+    c0 = fam.realize({"rate_hz": 10.0, "clustering": 0.0}, seed=0)
+    c1 = fam.realize({"rate_hz": 10.0, "clustering": 0.25}, seed=0)
+    assert _shared_fraction(c0, c1, exc) > 0.6
+    e0 = fam.realize({"rate_hz": 10.0, "ei_ratio": 0.5}, seed=0)
+    e1 = fam.realize({"rate_hz": 10.0, "ei_ratio": 0.6}, seed=0)
+    assert _shared_fraction(e0, e1, LAYOUT.inhibitory_channels) == 1.0
