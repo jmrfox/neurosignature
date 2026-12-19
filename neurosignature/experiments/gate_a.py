@@ -60,7 +60,7 @@ class GateAConfig:
     baseline_currents_pA: List[float] = field(default_factory=lambda: [100.0, 200.0, 300.0, 400.0, 500.0])
     van_rossum_tau_ms: float = 10.0
     schreiber_sigma_ms: float = 3.0
-    n_permutations: int = 199
+    n_permutations: int = 999
     seed: int = 0
 
     @property
@@ -174,11 +174,16 @@ def run_gate_a(cfg: Optional[GateAConfig] = None, verbose: bool = False) -> Gate
     sig = {n: run.signature_features(n) for n in run.names}
     ref = {n: run.signature_features(n, ref_index) for n in run.names}
     base = {n: baselines[n].features() for n in run.names}
-    kw = dict(n_permutations=cfg.n_permutations, seed=cfg.seed)
+    # Signature rows are (frozen input, noise repeat) pairs, ordered input
+    # by input; rows that share a frozen input form one group and are held
+    # out together.  Baseline rows are independent repeats (no input), so
+    # each matched pair of baseline rows is its own group.
+    input_groups = np.repeat(np.arange(cfg.n_inputs), cfg.n_noise)
+    kw = dict(n_permutations=cfg.n_permutations, seed=cfg.seed, signature_groups=input_groups)
     sep_sig = compare_to_baseline(sig, base, **kw)
     sep_ref = compare_to_baseline(ref, base, **kw)
     base_plus_ref = {n: np.hstack([base[n], ref[n]]) for n in run.names}
-    sep_brr = compare_to_baseline(sig, base_plus_ref, **kw)
+    sep_brr = compare_to_baseline(sig, base_plus_ref, baseline_groups=input_groups, **kw)
 
     return GateAResult(
         config=cfg,

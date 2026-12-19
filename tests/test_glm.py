@@ -20,7 +20,7 @@ def _driven_spikes(inp, group, seed):
     drive = counts[:, group * 4 : (group + 1) * 4].sum(axis=1).astype(float)
     kernel = np.exp(-np.arange(30) / 8.0)
     filt = np.convolve(drive, kernel)[: drive.size]
-    lam = 0.005 * np.exp(0.8 * filt)  # expected spikes per 1 ms bin
+    lam = 0.01 * np.exp(0.8 * filt)  # expected spikes per 1 ms bin
     rng = np.random.default_rng(seed)
     bins = np.flatnonzero(rng.random(drive.size) < np.minimum(lam, 0.9))
     return bins + 0.5
@@ -33,10 +33,12 @@ def _poisson_spikes(seed, rate_hz=15.0):
 
 
 def test_glm_learns_input_dependence_and_predicts_held_out_spikes():
-    train, test = _inputs([0, 1, 2]), _inputs([3, 4])
+    train, test = _inputs(range(6)), _inputs([20, 21])
     glm = PoissonGLM(LAYOUT).fit(train, [_driven_spikes(x, 0, k) for k, x in enumerate(train)], FAMILY.duration_ms)
     score = glm.bits_per_spike(test, [_driven_spikes(x, 0, 9 + k) for k, x in enumerate(test)], FAMILY.duration_ms)
-    assert score > 0.2
+    # Clearly above zero; spikes that ignore the input score within +/- 0.05.
+    # This synthetic neuron gives 0.13 to 0.22 bits per spike across seeds.
+    assert score > 0.1
 
 
 def test_glm_finds_nothing_in_spikes_that_ignore_the_input():
@@ -49,7 +51,7 @@ def test_glm_finds_nothing_in_spikes_that_ignore_the_input():
 
 
 def test_a_model_predicts_its_own_system_better_than_a_different_system():
-    train, test = _inputs([0, 1, 2]), _inputs([3, 4])
+    train, test = _inputs(range(6)), _inputs([20, 21])
     glm_a = PoissonGLM(LAYOUT).fit(train, [_driven_spikes(x, 0, k) for k, x in enumerate(train)], FAMILY.duration_ms)
     on_a = glm_a.bits_per_spike(test, [_driven_spikes(x, 0, 20 + k) for k, x in enumerate(test)], FAMILY.duration_ms)
     on_b = glm_a.bits_per_spike(test, [_driven_spikes(x, 1, 20 + k) for k, x in enumerate(test)], FAMILY.duration_ms)

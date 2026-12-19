@@ -53,3 +53,11 @@ def test_distance_to_an_identical_system_equals_the_noise_floor(run):
 def test_signature_features_have_one_row_per_trial(run):
     feats = run.signature_features(0)
     assert feats.shape == (9, 2)  # 3 inputs x 3 noise repeats; one rate per point
+
+
+def test_signature_rows_are_ordered_by_input_then_noise_repeat(run):
+    feats = run.signature_features(2)
+    counts = run.counts()[2] / (run.duration_ms / 1000.0)  # (points, inputs, repeats)
+    for i in range(3):
+        for r in range(3):
+            np.testing.assert_array_equal(feats[i * 3 + r], counts[:, i, r])
