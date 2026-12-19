@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Literature check: neurosignature and toric spines</title>
+<style>
+  body { font-family: Georgia, "Times New Roman", serif; max-width: 46em; margin: 2em auto; padding: 0 1em; line-height: 1.55; color: #222; background: #fff; }
+  h1 { font-size: 1.6em; margin-bottom: 0.2em; }
+  h2 { font-size: 1.25em; margin-top: 1.8em; border-bottom: 1px solid #ccc; padding-bottom: 0.2em; }
+  h3 { font-size: 1.05em; margin-top: 1.3em; }
+  .date { color: #555; margin-top: 0; }
+  .summary { background: #f5f5f0; border-left: 4px solid #888; padding: 0.8em 1em; }
+  ul.check { list-style: none; padding-left: 0.5em; }
+  ul.check li { margin-bottom: 0.45em; padding-left: 1.6em; text-indent: -1.6em; }
+  ol.refs li { margin-bottom: 0.5em; font-size: 0.95em; }
+  .warn { background: #fff6e5; border-left: 4px solid #d9a441; padding: 0.6em 1em; }
+  code { font-family: Consolas, monospace; font-size: 0.92em; }
+</style>
+</head>
+<body>
+
+<h1>Literature check: comparing neurons by their spike output, and the toric spine question</h1>
+<p class="date">Date: 2026-12-18</p>
+
+<div class="summary">
+<p><strong>Summary.</strong> All of the plan's main references exist, but several details written from memory needed correction. The toric spine paper is Sanculi et al. 2020 in <em>eNeuro</em>, with fifteen authors and William DeBello as senior author; the toric spines sit on <em>Type I</em> space-specific neurons, while Type II neurons carry ordinary spines [1]. The 2004 Peña and Konishi follow-up is in the <em>Journal of Neuroscience</em>, not <em>PNAS</em> [8], and the 2007 Fischer, Peña and Konishi paper is in the <em>Journal of Neurophysiology</em> [9]. Jaxley was published in <em>Nature Methods</em> in 2025 [6]. The closest prior work on describing a neuron by what it computes (Poirazi et al. 2003; Beniaguev et al. 2021) fits a model to one neuron's input–output behaviour, while this project compares several model neurons that receive the identical frozen inputs and requires every difference to beat a simple baseline. That design is, as far as I found, new. The question "does toric spine geometry change what a space-specific neuron computes at its spike output, or only how strongly it responds?" appears to be open. I found no published study that has simulated or measured it; the only modelling follow-ups are the person's own cable-fitting preprints [21, 22], which build passive models and do not test spike output.</p>
+</div>
+
+<h2>1. Closest prior work and how this project differs</h2>
+
+<h3>Single neurons described as artificial networks</h3>
+<p>Poirazi, Brannon and Mel (2003) showed that a detailed model of a cortical pyramidal neuron could be summarised as a "two-layer neural network" [2]. In that picture, each thin dendritic branch first applies its own S-shaped (sigmoid) threshold to its inputs, and the cell body then adds up the branch outputs. Polsky, Mel and Schiller (2004) supported this experimentally: inputs placed close together on the same thin branch summed more than linearly, while inputs on different branches summed linearly [3]. Losonczy and Magee (2006) found a similar effect in hippocampal neurons, where about 20 inputs arriving within about 6 ms on one branch triggered a local dendritic spike [4]. Beniaguev, Segev and London (2021) trained deep artificial neural networks to reproduce, at millisecond precision, the spike output of a detailed cortical neuron model; the network depth needed was used as a measure of how complex the neuron's computation is [5]. Gidon et al. (2020) recorded from human cortical layer 2/3 neurons and found calcium-based dendritic action potentials that respond most strongly to intermediate input strengths, which lets a single neuron solve a task (exclusive-or) that a simple threshold unit cannot [7].</p>
+
+<h3>Classical system identification</h3>
+<p>"System identification" means estimating a mathematical rule that maps a measured input to a measured output. For spiking neurons the standard tools are the spike-triggered average (the mean input in the moments before each spike), spike-triggered covariance (which also captures how the input's variability changes before spikes), Volterra and Wiener kernel expansions (a series of linear, quadratic and higher terms; summarised in Marmarelis's 2004 textbook [18]), and generalized linear models (GLMs). A Poisson GLM filters the input, passes the result through a fixed nonlinearity to obtain a firing rate, and treats spikes as random events at that rate. Pillow et al. (2008) is the best-known example, fitted to a whole population of primate retinal ganglion cells [10].</p>
+
+<h3>Distances between spike trains</h3>
+<p>A spike-train distance is a single number that says how different two sequences of spike times are. Victor and Purpura (1996) defined a distance as the cheapest set of edits (moving, adding or deleting spikes) that turns one train into the other, with a parameter that sets the timing precision [11]. Van Rossum (2001) smoothed each train with a decaying exponential and measured the difference between the smoothed curves [12]. Schreiber et al. (2003) proposed a correlation-based measure of how reliably a neuron repeats the same spikes across repeated presentations of one input [13]. Kreuz and colleagues developed the ISI-distance and SPIKE-distance, which need no timing parameter; their 2013 paper describes the SPIKE-distance and a version that can be computed as data arrive [14].</p>
+
+<h3>How this project differs</h3>
+<p>The projects above either (a) fit a model to one neuron, or (b) measure how reliably one neuron repeats itself. This project instead (1) gives several different neurons or models the identical "frozen" input (the same random draw, stored and replayed), so that any difference in output comes from the neuron and not from the input; (2) organises the inputs into families that vary one structured property at a time, such as synchrony, spatial clustering of synapses, sequence order, or the balance of excitation and inhibition; (3) compares the spike output, using spike-train distances and how well a GLM fitted to one neuron predicts another; (4) requires every reported difference to exceed what a simple baseline predicts, namely the firing-rate versus input curve (f–I curve), the input resistance and the membrane time constant; and (5) asks a specific question about one geometric feature, the toric spine. The clustered-versus-dispersed experiments [3, 4] are the closest experimental relatives of the "spatial clustering" input axis, but they measured voltage in the dendrite, not the spike output. I did not find earlier work that combines these five elements. This is a negative search result, not proof that none exists.</p>
+
+<h2>2. Owl ICx space-specific neurons</h2>
+
+<h3>How time and level cues combine</h3>
+<p>Barn owls locate sounds using the interaural time difference (ITD, the difference in arrival time between the two ears) and the interaural level difference (ILD, the difference in loudness). Neurons in the external nucleus of the inferior colliculus (ICx) respond only to sounds from a small region of space and are arranged as a map of auditory space [15]; they are called space-specific neurons (SSNs). Peña and Konishi (2001) recorded inside SSNs and found that the subthreshold membrane potential to combined ITD and ILD was fitted better by multiplying an ITD-tuned component by an ILD-tuned component than by adding them; the spike threshold then sharpened the tuning further [16]. Peña and Konishi (2004) showed that this multiplication held across the whole range of potentials produced by changing ITD, including when binaural correlation was reduced [8]. Fischer, Peña and Konishi (2007) recorded from the lateral shell of the central nucleus (ICcl), the main input to ICx, and found that ITD and ILD already interact nonlinearly there but not consistently multiplicatively; ICx was the first stage where multiplication was consistent, and a model showed that a weighted sum of ICcl responses could produce it [9]. Fischer, Anderson and Peña (2009) extended this to a population-coding model [17].</p>
+
+<h3>What reaches an SSN</h3>
+<p>Wagner, Takahashi and Konishi (1987) showed that central-nucleus neurons are narrowly tuned to frequency and respond to ITD in a cyclic way, so a single neuron cannot tell ITDs a full sound-wave cycle apart ("phase ambiguity"). SSNs receive input from many frequency channels that share the same best ITD, which is thought to remove this ambiguity [19]. From the sources I read, the inputs to ICx carry both ITD and ILD information [9], and Sanculi et al. state that ICcl axons supply the bulk of ICx input [1]. Gorman et al. (2021) recorded from ICx neurons in living owls and found that only about 6 of 20 integrated inputs across frequency in a simple additive way, with the rest better fitted by nonlinear models; they discussed toric spines as a possible site of this nonlinearity but did not link the recorded cells to Type I or Type II anatomy [20].</p>
+
+<h3>Toric spines</h3>
+<p>Sanculi et al. (2020) used serial block-face electron microscopy (a method that images a tissue block slice by slice to rebuild it in three dimensions) to reconstruct one Type I SSN [1]. They found 76 large spines on the soma and nearby dendrites, many with holes through them, so that their surface is shaped like a ring or torus; hence "toric". These spines carried 622 active zones (sites where transmitter is released), compared with 754 on the rest of the soma and dendrites. A single spine had between 1 and 49 active zones, and the 27 spines analysed in detail received input from up to 11 different axons. Type I SSNs have toric spines and few ordinary spines; Type II SSNs have ordinary spines and no toric spines. The authors proposed that toric spines are sites where many inputs are combined. They reported that they tried to simulate the reconstructed neuron but could not, because existing software could not handle the shapes.</p>
+
+<h3>Cellular physiology a model needs</h3>
+<p>Sanculi et al. also patch-clamped 20 ICx neurons in brain slices from juvenile owls (35–40 days old), which were not sorted into Type I and Type II [1]. As I read their Table 2, resting potentials ranged from about −47 to −85 mV, input resistances from about 0.06 to 0.86 GΩ, membrane time constants were mostly 50–90 ms, and spike thresholds were about −29 to −45 mV; these numbers should be re-checked against the table before use. Stimulating ICcl produced excitatory currents carried by AMPA receptors (a fast glutamate receptor), blocked by the drug NBQX. I found no published measurements of adult SSN input resistance, time constant, spike width or dendritic ion channels, and no evidence for or against NMDA receptors or low-threshold potassium channels in SSN dendrites.</p>
+
+<h2>3. Checklist for the SSN model</h2>
+<p>This list is for the model to be built with cabaret (reduced cable models from 3D reconstructions) and simulated in jaxley. Items marked "unknown" have no source I could find, so a value will have to be assumed and stated.</p>
+
+<h3>Ion channels</h3>
+<ul class="check">
+<li>☐ Sodium and potassium channels in the soma and axon so that the cell fires spikes, with spike threshold matched to the slice data [1].</li>
+<li>☐ AMPA-type excitatory synapses, which are confirmed experimentally for ICcl input [1].</li>
+<li>☐ A decision on NMDA receptors (glutamate receptors whose current grows with depolarisation, a common source of dendritic nonlinearity). Their presence in SSNs is unknown; run the experiments with and without them.</li>
+<li>☐ A decision on low-threshold potassium channels (Kv1-type channels that shorten the time window for adding inputs). Their presence in SSNs is unknown; treat them as an optional variant.</li>
+<li>☐ Inhibitory synapses, needed for the excitation/inhibition input axis. Their placement on SSNs is not described in the sources I read.</li>
+</ul>
+
+<h3>Spine attachment</h3>
+<ul class="check">
+<li>☐ A map of where toric spines sit: on the soma and proximal dendrites in the one reconstructed cell (21 on the soma, 52 on dendrites, 3 on a thin process) [1].</li>
+<li>☐ The ability to attach a spine model to any compartment of the reduced cable model.</li>
+<li>☐ Three interchangeable arrangements that receive the same inputs: (a) a toric spine with its loop closed in the cable graph; (b) an ordinary spine with a neck and head; (c) a synapse placed directly on the dendrite (a "point synapse").</li>
+<li>☐ Matched total synaptic strength across the three arrangements, so that a difference cannot be explained by input strength alone.</li>
+<li>☐ Several axons per spine and several active zones per axon, using the reconstructed counts (up to 11 axons, up to 49 active zones per spine) [1].</li>
+</ul>
+
+<h3>Input model</h3>
+<ul class="check">
+<li>☐ Afferent firing rates tuned to ITD and ILD, with ITD tuning that is cyclic within each frequency channel [19] and channels spread across frequency [19, 20].</li>
+<li>☐ ITD and ILD interacting nonlinearly but not strictly multiplicatively in the input fibres [9].</li>
+<li>☐ A check that the model's subthreshold response to ITD–ILD pairs can be tested for multiplication as in [16].</li>
+</ul>
+
+<h3>Validation targets</h3>
+<ul class="check">
+<li>☐ Resting potential, input resistance, membrane time constant and spike threshold within the juvenile slice ranges [1], noting that adult values are unknown.</li>
+<li>☐ Spike width: no published value found; record what the model produces and label it as unvalidated.</li>
+<li>☐ The baseline quantities (f–I curve, input resistance, time constant) computed for each of the three spine arrangements before any spike-output comparison.</li>
+</ul>
+
+<h3>Run-time budget in jaxley</h3>
+<ul class="check">
+<li>☐ Batch the many frozen trials and input families as parallel simulations. Jaxley runs many simulations at once on a graphics card (GPU) using JAX's <code>vmap</code> (a function that applies one simulation to a whole batch).</li>
+<li>☐ Measure the cost per simulated second on the actual SSN model before planning the full experiment. The jaxley paper reports that on a GPU it was about one hundred times faster than the NEURON simulator for large models or many parallel runs, and at least as fast on a CPU; it also reports a 2,000-neuron network (200 ms of simulated time) that took 21 s on one A100 GPU [6]. These numbers do not transfer directly to a single SSN with loops, so the cost for this model is unknown until measured.</li>
+<li>☐ Budget for gradients only if parameters are fitted: the paper reports gradients cost 3 to 20 times one forward simulation [6].</li>
+</ul>
+
+<h2>4. Is the question still open?</h2>
+<p>I searched PubMed for "toric spine" or "toric spines" (two results: Sanculi et al. 2020 [1] and the MASCAF preprint [22]); listed the papers that cite Sanculi et al. in Semantic Scholar's citation index (seven results); and ran general web searches for modelling or experimental follow-ups. Of the seven citing papers, Gorman et al. (2021) [20] studies ICx frequency integration and mentions toric spines without testing them; two are reviews of barn owl research (2024, 2025), which I judged from their titles only; two concern spine structure in other animals or brain areas; and the MASCAF preprint [21, 22] is the person's own work. The Research Square version [21] describes fitting cable models to meshes that contain holes and checking them against geometry and simulator-based methods; it does not test whether toric spines change spike output. I did not search Google Scholar directly.</p>
+<p><strong>Answer:</strong> As far as I could find, the question is open. No published study has simulated or recorded whether toric spine geometry changes the spike-output computation of an SSN, as opposed to its overall response strength. The anatomy [1], the multiplicative tuning [16], and the evidence for nonlinear frequency integration [20] all make the question well motivated.</p>
+
+<h2>What I could not verify</h2>
+<div class="warn">
+<ul>
+<li>The bioRxiv version of the MASCAF preprint (DOI 10.64898/2026.05.10.721501, PubMed ID 42182195) [22]: I saw it in PubMed and in search results, but the bioRxiv page refused automated access, so I did not read it. I read the first pages of the Research Square version [21].</li>
+<li>The juvenile slice values from Sanculi et al. Table 2 were read through a summarising tool; check them against the table.</li>
+<li>Mazer's work on ICx inputs was not checked. Larkum's work on dendritic spikes was not checked and is not cited.</li>
+<li>Victor and Purpura's 1997 methods paper and Kreuz's original ISI-distance paper were not checked; only the 1996 and 2013 papers are cited.</li>
+<li>Marmarelis (2004) is a book; I confirmed publisher and ISBN but found no DOI.</li>
+<li>For several papers ([2], [3], [5], [7], [10]–[14], [17]) I confirmed the citation and DOI through library and publisher records and read the abstract or a summary, but not the full text.</li>
+<li>No source gave adult SSN membrane properties, spike width, dendritic channel types, or a jaxley cost per simulated second for a single detailed neuron.</li>
+</ul>
+</div>
+
+<h2>References</h2>
+<ol class="refs">
+<li>Sanculi D, Pannoni KE, Bushong EA, Crump M, Sung M, Popat V, Zaher C, Hicks E, Song A, Mofakham N, Li P, Antzoulatos EG, Fioravante D, Ellisman MH, DeBello WM (2020). Toric spines at a site of learning. <em>eNeuro</em> 7(1): ENEURO.0197-19.2019. <a href="https://doi.org/10.1523/ENEURO.0197-19.2019">doi:10.1523/ENEURO.0197-19.2019</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/31822521/">PMID 31822521</a>.</li>
+<li>Poirazi P, Brannon T, Mel BW (2003). Pyramidal neuron as two-layer neural network. <em>Neuron</em> 37(6): 989–999. <a href="https://doi.org/10.1016/S0896-6273(03)00149-1">doi:10.1016/S0896-6273(03)00149-1</a>.</li>
+<li>Polsky A, Mel BW, Schiller J (2004). Computational subunits in thin dendrites of pyramidal cells. <em>Nature Neuroscience</em> 7(6): 621–627. <a href="https://doi.org/10.1038/nn1253">doi:10.1038/nn1253</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/15156147/">PMID 15156147</a>.</li>
+<li>Losonczy A, Magee JC (2006). Integrative properties of radial oblique dendrites in hippocampal CA1 pyramidal neurons. <em>Neuron</em> 50(2): 291–307. <a href="https://doi.org/10.1016/j.neuron.2006.03.016">doi:10.1016/j.neuron.2006.03.016</a>.</li>
+<li>Beniaguev D, Segev I, London M (2021). Single cortical neurons as deep artificial neural networks. <em>Neuron</em> 109(17): 2727–2739.e3. <a href="https://doi.org/10.1016/j.neuron.2021.07.002">doi:10.1016/j.neuron.2021.07.002</a>.</li>
+<li>Deistler M, Kadhim KL, Pals M, Beck J, Huang Z, Gloeckler M, Lappalainen JK, Schröder C, Berens P, Gonçalves PJ, Macke JH (2025). Jaxley: differentiable simulation enables large-scale training of detailed biophysical models of neural dynamics. <em>Nature Methods</em> 22(12): 2649–2657. <a href="https://doi.org/10.1038/s41592-025-02895-w">doi:10.1038/s41592-025-02895-w</a>. (Preprint: bioRxiv 2024, doi:10.1101/2024.08.21.608979.)</li>
+<li>Gidon A, Zolnik TA, Fidzinski P, Bolduan F, Papoutsi A, Poirazi P, Holtkamp M, Vida I, Larkum ME (2020). Dendritic action potentials and computation in human layer 2/3 cortical neurons. <em>Science</em> 367(6473): 83–87. <a href="https://doi.org/10.1126/science.aax6239">doi:10.1126/science.aax6239</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/31896716/">PMID 31896716</a>. Author list checked against the authors' archived manuscript on Zenodo (doi:10.5281/zenodo.3758325).</li>
+<li>Peña JL, Konishi M (2004). Robustness of multiplicative processes in auditory spatial tuning. <em>Journal of Neuroscience</em> 24(40): 8907–8910. <a href="https://doi.org/10.1523/JNEUROSCI.2924-04.2004">doi:10.1523/JNEUROSCI.2924-04.2004</a>.</li>
+<li>Fischer BJ, Peña JL, Konishi M (2007). Emergence of multiplicative auditory responses in the midbrain of the barn owl. <em>Journal of Neurophysiology</em> 98(3): 1181–1193. <a href="https://doi.org/10.1152/jn.00370.2007">doi:10.1152/jn.00370.2007</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/17615132/">PMID 17615132</a>.</li>
+<li>Pillow JW, Shlens J, Paninski L, Sher A, Litke AM, Chichilnisky EJ, Simoncelli EP (2008). Spatio-temporal correlations and visual signalling in a complete neuronal population. <em>Nature</em> 454(7207): 995–999. <a href="https://doi.org/10.1038/nature07140">doi:10.1038/nature07140</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/18650810/">PMID 18650810</a>.</li>
+<li>Victor JD, Purpura KP (1996). Nature and precision of temporal coding in visual cortex: a metric-space analysis. <em>Journal of Neurophysiology</em> 76(2): 1310–1326. <a href="https://doi.org/10.1152/jn.1996.76.2.1310">doi:10.1152/jn.1996.76.2.1310</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/8871238/">PMID 8871238</a>.</li>
+<li>van Rossum MCW (2001). A novel spike distance. <em>Neural Computation</em> 13(4): 751–763. <a href="https://doi.org/10.1162/089976601300014321">doi:10.1162/089976601300014321</a>.</li>
+<li>Schreiber S, Fellous JM, Whitmer D, Tiesinga P, Sejnowski TJ (2003). A new correlation-based measure of spike timing reliability. <em>Neurocomputing</em> 52–54: 925–931. <a href="https://doi.org/10.1016/S0925-2312(02)00838-X">doi:10.1016/S0925-2312(02)00838-X</a>.</li>
+<li>Kreuz T, Chicharro D, Houghton C, Andrzejak RG, Mormann F (2013). Monitoring spike train synchrony. <em>Journal of Neurophysiology</em> 109: 1457–1472. <a href="https://doi.org/10.1152/jn.00873.2012">doi:10.1152/jn.00873.2012</a>.</li>
+<li>Knudsen EI, Konishi M (1978). A neural map of auditory space in the owl. <em>Science</em> 200: 795–797. <a href="https://doi.org/10.1126/science.644324">doi:10.1126/science.644324</a>.</li>
+<li>Peña JL, Konishi M (2001). Auditory spatial receptive fields created by multiplication. <em>Science</em> 292(5515): 249–252. <a href="https://doi.org/10.1126/science.1059201">doi:10.1126/science.1059201</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/11303092/">PMID 11303092</a>.</li>
+<li>Fischer BJ, Anderson CH, Peña JL (2009). Multiplicative auditory spatial receptive fields created by a hierarchy of population codes. <em>PLoS ONE</em> 4(11): e8015. <a href="https://doi.org/10.1371/journal.pone.0008015">doi:10.1371/journal.pone.0008015</a>.</li>
+<li>Marmarelis VZ (2004). <em>Nonlinear Dynamic Modeling of Physiological Systems</em>. Wiley-IEEE Press, Hoboken, NJ. ISBN 978-0-471-46960-5. (No DOI found.)</li>
+<li>Wagner H, Takahashi T, Konishi M (1987). Representation of interaural time difference in the central nucleus of the barn owl's inferior colliculus. <em>Journal of Neuroscience</em> 7(10): 3105–3116. <a href="https://doi.org/10.1523/JNEUROSCI.07-10-03105.1987">doi:10.1523/JNEUROSCI.07-10-03105.1987</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/3668618/">PMID 3668618</a>.</li>
+<li>Gorman JC, Tufte OL, Miller AVR, DeBello WM, Peña JL, Fischer BJ (2021). Diverse processing underlying frequency integration in midbrain neurons of barn owls. <em>PLoS Computational Biology</em> 17(11): e1009569. <a href="https://doi.org/10.1371/journal.pcbi.1009569">doi:10.1371/journal.pcbi.1009569</a>.</li>
+<li>Fox JMR, Fischer BJ, DeBello W, Peña JL (2026). Robust cable models from complex neuronal morphologies. Research Square preprint, posted 19 August 2026. <a href="https://doi.org/10.21203/rs.3.rs-10501894/v1">doi:10.21203/rs.3.rs-10501894/v1</a>. Not peer reviewed.</li>
+<li>Fox JMR, Fischer BJ, DeBello W, Peña JL (2026). MASCAF: a cable model fitting pipeline for topologically complex surface meshes. bioRxiv preprint. <a href="https://doi.org/10.64898/2026.05.10.721501">doi:10.64898/2026.05.10.721501</a>; PMID 42182195. Not peer reviewed; listing seen, full text not read.</li>
+</ol>
+
+</body>
+</html>

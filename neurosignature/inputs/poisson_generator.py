@@ -70,11 +70,11 @@ class PoissonGenerator:
         event_times_s = event_times_s[event_times_s < duration_s]
         event_times_ms = event_times_s * 1000.0
 
-        # Route events to channels
-        channel_events: List[List[float]] = [[] for _ in range(self.n_channels)]
-        for t in event_times_ms:
-            channel = self.rng.choice(self.n_channels, p=self.routing_probs)
-            channel_events[channel].append(t)
+        # Route events to channels (one vectorised draw for all events)
+        channels = self.rng.choice(
+            self.n_channels, size=event_times_ms.size, p=self.routing_probs
+        )
+        channel_events = [event_times_ms[channels == ch] for ch in range(self.n_channels)]
 
         # Build TsGroup: one Ts per channel, times in ms
         epoch = nap.IntervalSet(start=0.0, end=duration_ms, time_units="ms")

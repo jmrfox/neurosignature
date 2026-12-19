@@ -4,6 +4,7 @@ import numpy as np
 import pynapple as nap
 from typing import List, Union
 from neurosignature.math import alpha_kernel as _alpha_kernel
+from neurosignature.inputs.filtering import events_to_currents
 
 
 class SynapticKernel:
@@ -55,23 +56,12 @@ class SynapticKernel:
             Current trace array, shape (n_timesteps,)
         """
         if isinstance(event_times, nap.Ts):
-            times_ms = event_times.index * 1000.0
+            times_ms = np.asarray(event_times.index) * 1000.0
         else:
             times_ms = np.asarray(event_times, dtype=float)
-
-        n_steps = int(duration_ms / self.dt_ms)
-        current = np.zeros(n_steps)
-
-        # Time grid
-        t_grid = np.arange(n_steps) * self.dt_ms
-
-        for event_time in times_ms:
-            # Compute kernel contribution for this event
-            dt = t_grid - event_time
-            contribution = self.kernel(dt)
-            current += contribution
-
-        return current
+        return events_to_currents(
+            [times_ms], duration_ms, self.dt_ms, self.tau_ms
+        )[:, 0]
 
     def generate_input_currents(
         self,
@@ -91,24 +81,10 @@ class SynapticKernel:
             input currents in nA. Time index is in ms at construction
             (internally stored in seconds by pynapple).
         """
-        if isinstance(channel_events, nap.TsGroup):
-            keys = sorted(channel_events.keys())
-            n_channels = len(keys)
-        else:
-            keys = list(range(len(channel_events)))
-            n_channels = len(channel_events)
-
-        n_steps = int(duration_ms / self.dt_ms)
-        currents = np.zeros((n_steps, n_channels))
-
-        for col_idx, key in enumerate(keys):
-            if isinstance(channel_events, nap.TsGroup):
-                events = channel_events[key]
-            else:
-                events = channel_events[key]
-            if len(events) > 0:
-                currents[:, col_idx] = self.convolve_events(events, duration_ms)
-
+        currents = events_to_currents(
+            channel_events, duration_ms, self.dt_ms, self.tau_ms
+        )
+        n_steps = currents.shape[0]
         t_ms = np.arange(n_steps, dtype=float) * self.dt_ms
         return nap.TsdFrame(t=t_ms, d=currents, time_units="ms")
 

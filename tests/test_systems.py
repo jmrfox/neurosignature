@@ -156,3 +156,24 @@ def test_matrix_shape_validation():
         assert False, "Should have raised ValueError"
     except ValueError:
         pass
+
+
+def test_ctrnn_handles_long_dense_input_quickly():
+    """Ten seconds of 25 channels at 100 Hz each runs in well under a few seconds."""
+    import time
+
+    rng = np.random.default_rng(1)
+    duration_ms = 10_000.0
+    epoch = nap.IntervalSet(start=0.0, end=duration_ms, time_units="ms")
+    group = nap.TsGroup(
+        {
+            i: nap.Ts(t=np.sort(rng.uniform(0, duration_ms, 1000)), time_units="ms")
+            for i in range(25)
+        },
+        time_support=epoch,
+    )
+    system = _make_ctrnn(n_inputs=25)
+    start = time.perf_counter()
+    out = system(group)
+    assert time.perf_counter() - start < 3.0
+    assert out.shape == (10_000, 2)
