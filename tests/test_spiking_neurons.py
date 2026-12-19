@@ -87,3 +87,19 @@ def test_ball_and_stick_placements_put_the_same_number_of_synapses_on_each_compa
 def test_unknown_placement_is_rejected():
     with pytest.raises(ValueError):
         BallAndStickNeuron(LAYOUT, placement="random")
+
+
+def test_rewired_spread_keeps_each_group_on_distinct_compartments():
+    base = BallAndStickNeuron(LAYOUT, placement="spread")
+    for seed in range(5):
+        n = BallAndStickNeuron(LAYOUT, placement="spread", rewire_seed=seed)
+        comp = n.compartment_of_channel
+        np.testing.assert_array_equal(n.synapses_per_compartment(), base.synapses_per_compartment())
+        for g in range(LAYOUT.n_groups):
+            assert len(set(comp[g * 8 : (g + 1) * 8])) == 8
+        assert not np.array_equal(comp, base.compartment_of_channel)
+
+
+def test_rewiring_only_applies_to_the_spread_placement():
+    with pytest.raises(ValueError):
+        BallAndStickNeuron(LAYOUT, placement="clustered", rewire_seed=0)

@@ -450,6 +450,14 @@ class BallAndStickNeuron(SpikingNeuron):
         layout: Input channel organisation.
         placement: ``"clustered"`` (each group on one compartment) or
             ``"spread"`` (channel ``i`` on compartment ``i mod n_dend``).
+        rewire_seed: Only for ``"spread"``: shuffle which compartment each
+            synapse of a group sits on, within that group.  Each group keeps
+            the same set of compartments (so its synapses stay on different
+            compartments when they were before) and every compartment keeps
+            the same number of synapses.  Because the inputs of one group are
+            statistically interchangeable in the input family, a re-wired
+            copy responds to the family like the original; it differs only
+            in which particular input lands where.
         n_dend: Number of dendritic compartments (default: one per group).
         C_d: Capacitance of one dendritic compartment (pF).
         g_Ld: Leak conductance of one dendritic compartment (nS).
@@ -467,6 +475,7 @@ class BallAndStickNeuron(SpikingNeuron):
         layout: InputLayout,
         *,
         placement: str = "clustered",
+        rewire_seed: Optional[int] = None,
         n_dend: Optional[int] = None,
         C_d: float = 30.0,
         g_Ld: float = 1.5,
@@ -481,7 +490,10 @@ class BallAndStickNeuron(SpikingNeuron):
         super().__init__(layout, **soma)
         if placement not in ("clustered", "spread"):
             raise ValueError(f"placement must be 'clustered' or 'spread', got {placement!r}.")
+        if rewire_seed is not None and placement != "spread":
+            raise ValueError("rewire_seed applies only to placement='spread'.")
         self.placement = placement
+        self.rewire_seed = rewire_seed
         self.n_dend = layout.n_groups if n_dend is None else n_dend
         self.C_d, self.g_Ld, self.g_ax = C_d, g_Ld, g_ax
         self.w_A, self.w_N = w_A, w_N
@@ -495,7 +507,13 @@ class BallAndStickNeuron(SpikingNeuron):
         lay = self.layout
         if self.placement == "clustered":
             return lay.group_of_channel * self.n_dend // lay.n_groups
-        return np.arange(lay.n_excitatory) % self.n_dend
+        comp = np.arange(lay.n_excitatory) % self.n_dend
+        if self.rewire_seed is not None:
+            rng = np.random.default_rng(self.rewire_seed)
+            for g in range(lay.n_groups):
+                block = slice(g * lay.synapses_per_group, (g + 1) * lay.synapses_per_group)
+                comp[block] = rng.permutation(comp[block])
+        return comp
 
     def synapses_per_compartment(self) -> np.ndarray:
         return np.bincount(self.compartment_of_channel, minlength=self.n_dend)
