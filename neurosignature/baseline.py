@@ -59,9 +59,10 @@ def measure_baseline(
     currents_pA: Sequence[float] = (0.0, 100.0, 200.0, 300.0, 400.0, 500.0),
     step_ms: float = 1000.0,
     settle_ms: float = 100.0,
-    probe_pA: float = -20.0,
+    probe_pA: float = -50.0,
     probe_ms: float = 400.0,
     n_repeats: int = 4,
+    n_sweeps: int = 10,
     seed: int = 0,
 ) -> Baseline:
     """Measure the f-I curve, input resistance and membrane time constant.
@@ -73,10 +74,13 @@ def measure_baseline(
             first ``settle_ms``.
         settle_ms: Time before the passive probe starts, and time skipped
             at the start of each f-I step.
-        probe_pA: Small negative current used for the passive properties
-            (negative so that the neuron does not spike).
+        probe_pA: Negative current used for the passive properties
+            (negative so that the neuron does not spike; large enough that
+            the voltage change stands well above the membrane noise).
         probe_ms: Duration of the passive probe.
         n_repeats: Repeats with different noise seeds.
+        n_sweeps: Probe sweeps averaged within each repeat, as is done in
+            recordings to reduce the effect of membrane noise.
         seed: First noise seed; repeat ``r`` uses ``seed + r``.
     """
     currents = np.asarray(currents_pA, dtype=float)
@@ -99,20 +103,29 @@ def measure_baseline(
     n_probe = int(round(probe_ms / dt))
     probe = np.zeros(n_settle + n_probe)
     probe[n_settle:] = probe_pA
-    probe_results = neuron.run_batch(
-        [None] * n_repeats, seeds, current_pA=probe, record_voltage=True
+    sweep_seeds = [s * 1000 + 500 + k for s in seeds for k in range(n_sweeps)]
+    sweeps = neuron.run_batch(
+        [None] * len(sweep_seeds), sweep_seeds, current_pA=probe, record_voltage=True
     )
+    soma = np.array([np.asarray(r.voltage)[:, 0] for r in sweeps])
+    mean_traces = soma.reshape(n_repeats, n_sweeps, -1).mean(axis=1)
     r_in, taus = [], []
     t = np.arange(n_probe) * dt
     tail = max(1, n_probe // 4)
-    for res in probe_results:
-        v = np.asarray(res.voltage)[:, 0]
+    for v in mean_traces:
         v_rest = v[n_settle // 2 : n_settle].mean()
         v_step = v[n_settle:]
         dv = v_step[-tail:].mean() - v_rest
         r_in.append(dv / (probe_pA / 1000.0))  # mV / nA = MOhm
+        # The time constant is bounded to a physiological range so that a
+        # noisy trace cannot send the fit off to absurd values.
         p, _ = curve_fit(
-            _charging_curve, t, v_step, p0=(v_rest, dv, 10.0), maxfev=10_000
+            _charging_curve,
+            t,
+            v_step,
+            p0=(v_rest, dv, 10.0),
+            bounds=([-np.inf, -np.inf, 0.5], [np.inf, np.inf, probe_ms]),
+            maxfev=10_000,
         )
         taus.append(abs(p[2]))
     return Baseline(currents, rates, np.array(r_in), np.array(taus))

@@ -37,3 +37,9 @@ def test_baseline_features_have_one_row_per_repeat():
         "rate@100pA", "rate@300pA", "rate@500pA", "R_in_MOhm", "tau_ms"
     ]
     assert np.all(np.isfinite(feats))
+
+
+def test_passive_properties_stay_accurate_with_membrane_noise():
+    base = measure_baseline(LIFNeuron(LAYOUT, noise_pA=20.0), currents_pA=[0.0], n_repeats=8)
+    assert np.all(np.abs(base.input_resistance_MOhm - 100.0) < 15.0)
+    assert np.all(np.abs(base.tau_ms - 20.0) < 6.0)
