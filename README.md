@@ -25,7 +25,7 @@ input family (axes: rate, clustering, synchrony, E/I ratio)
 * **Paired comparison** (`neurosignature.experiments.run_paired`): every system on the same frozen inputs and noise seeds. Gives firing rates, Schreiber reliability, and van Rossum or Schreiber distances above the noise floor.
 * **Fitted model** (`neurosignature.models.PoissonGLM`): a Poisson generalised linear model of each system, and cross-prediction between systems in bits per spike.
 * **Baseline** (`neurosignature.baseline.measure_baseline`): f-I curve, input resistance and membrane time constant by somatic current injection.
-* **Separation test** (`neurosignature.experiments.compare_to_baseline`): cross-validated classification with a permutation test, for signature features and for baseline features.
+* **Separation test** (`neurosignature.experiments.compare_to_baseline`): cross-validated classification with a permutation test, for signature features and for baseline features. The classifier is always tested on frozen inputs it did not see in training, and the permutation test swaps the two systems' labels within matched pairs of trials (999 swaps by default).
 
 ## Quick Start
 

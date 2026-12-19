@@ -212,19 +212,38 @@ for k, name in enumerate(names):
 # %% [markdown]
 # ## E3 and E4: separation against the baseline
 #
-# For every pair of neurons, a simple linear classifier (logistic
-# regression) is trained on part of the trials and tested on the rest
-# (4-fold cross-validation). Accuracy 0.5 is chance. The p-value is the
-# share of 199 shuffles of the neuron labels that do at least as well (the
-# smallest possible value is 0.005). Each baseline row is one repeat of the
-# baseline measurements with its own noise seed (24 per neuron); each
-# signature row is one trial, i.e. one frozen input and one noise repeat,
-# holding the firing rate at all 10 family points (24 per neuron).
+# For every pair of neurons, a simple linear classifier (penalised logistic
+# regression) learns to say which neuron produced a row, and is tested on
+# rows it did not learn from. Accuracy 0.5 is chance.
 #
-# Accuracies a little below 0.5 for neurons that are identical under the
-# baseline are expected: with identical rows, the cross-validation folds
-# leave the test fold slightly unbalanced in a way that pushes the
-# classifier the wrong way.
+# * **Rows.** Each signature row is one trial: one frozen input and one
+#   noise repeat, holding the firing rate at all 10 family points (24 rows
+#   per neuron: 6 inputs x 4 repeats). Each baseline row is one repeat of
+#   the baseline measurements with its own noise seed (24 per neuron). Row
+#   k of one neuron and row k of the other were made with the same frozen
+#   input and the same noise seed, so the rows come in matched pairs.
+# * **Testing on new inputs.** All rows that share a frozen input are held
+#   out together, one input at a time (6 rounds), so the classifier is
+#   always tested on an input it has never seen. Baseline rows have no
+#   input; they are held out in 6 rounds of 4 matched pairs.
+# * **p-value.** The two neurons' labels are swapped at random within each
+#   matched pair, 999 times, and the p-value is the share of swaps (counting
+#   the real labels once) that score at least as well. The smallest
+#   possible value is 1/1000 = 0.001.
+# * **Identical neurons score exactly 0.5.** Within each designed pair the
+#   baseline rows of the two neurons are exact copies of each other, row by
+#   row, because they use the same noise seeds. A matched pair is always
+#   held out together, so the classifier sees two identical rows and gives
+#   both the same answer: one is right and one is wrong. (In the first
+#   version of this notebook rows were split at random; a row's exact copy
+#   then usually sat in the training data with the other label, which
+#   pushed the accuracy below 0.5.)
+# * **Many tests.** The main table below makes 12 tests (6 pairs, each with
+#   the signature and with the baseline); the two control tables make 24
+#   more. A Bonferroni correction (dividing the 0.05 threshold by the number
+#   of tests) gives 0.05 / 12 = 0.0042 for the main table and
+#   0.05 / 36 = 0.0014 for all three tables together. The cell below prints
+#   which results survive.
 
 # %%
 def show(table, title):
@@ -241,6 +260,20 @@ show(res.separation_signature, "Signature = firing rate at all 10 family points"
 show(res.separation_reference_only, "Control: 'signature' = firing rate on the reference input only")
 show(res.separation_rate_and_passive,
      "Signature against a stronger baseline (baseline + rate on the reference input)")
+
+tables = [res.separation_signature, res.separation_reference_only, res.separation_rate_and_passive]
+all_p = [(r["a"], r["b"], kind, r[f"{kind}_p"], k) for k, t in enumerate(tables) for r in t
+         for kind in ("signature", "baseline")]
+for label, n_tests, subset in [("main table", 12, [x for x in all_p if x[4] == 0]),
+                               ("all three tables", 36, all_p)]:
+    threshold = 0.05 / n_tests
+    survive = [x for x in subset if x[3] < threshold]
+    print(f"Bonferroni over the {label}: threshold {threshold:.4f}; "
+          f"{len(survive)} of {len(subset)} tests are below it.")
+print("Main-table tests below the corrected threshold:")
+for a, b, kind, p_val, k in all_p:
+    if k == 0 and p_val < 0.05 / 12:
+        print(f"  {a} vs {b} ({kind}): p = {p_val:.3f}")
 
 # %% [markdown]
 # ## E5: paired spike-train distances
@@ -318,51 +351,55 @@ print("Each neuron is predicted best by its own model:", own_best)
 print(G)
 
 # %% [markdown]
-# ### Control for E5: the same cell with its inputs re-wired at random
+# ### Control for E5: the same cell with its inputs re-wired
 #
 # The noise floor above only measures the neuron's own noise. Two neurons
-# that compute the same thing but connect each input channel to a
-# different place will still produce different spike times on one frozen
-# input, simply because a given input event lands somewhere else. To see
-# how much of the excess distance comes from that alone, `bs_spread` is
-# compared with a copy whose input channels are randomly re-assigned among
-# the same compartments (each compartment still gets 8 synapses, and no
-# group is concentrated on one compartment).
+# that respond to the input family in the same way, but connect each input
+# channel to a different place, still produce different spike times on one
+# frozen input, simply because a given input event lands somewhere else.
+# To measure how much of the excess distance comes from that alone,
+# `bs_spread` is compared with 4 re-wired copies of itself. In each copy the
+# 8 synapses of every group are shuffled among that group's 8 compartments,
+# so every group still has one synapse on each compartment and every
+# compartment still has 8 synapses. Because the 8 inputs of a group are
+# interchangeable in the input family, such a copy is expected to respond
+# to the family like `bs_spread` on average over inputs; on any one frozen
+# input it can differ, because particular events land elsewhere. The
+# classification test at the end of the cell checks how close the copies
+# are. (The first version of this control shuffled synapses with no
+# constraint, which could put up to 3 synapses of one group on the same
+# compartment, a small amount of clustering. An independent review showed
+# that one such shuffle was then told apart from `bs_spread`.)
 
 # %%
-from neurosignature.experiments import run_paired
+from neurosignature.experiments import run_paired, separability
 from neurosignature.systems import BallAndStickNeuron
 
-
-class RewiredBallAndStick(BallAndStickNeuron):
-    """Spread placement with the channel-to-compartment assignment shuffled."""
-
-    def __init__(self, *args, perm_seed=0, **kw):
-        super().__init__(*args, placement="spread", **kw)
-        self._perm = np.random.default_rng(perm_seed).permutation(self.layout.n_excitatory)
-
-    @property
-    def compartment_of_channel(self):
-        return (np.arange(self.layout.n_excitatory) % self.n_dend)[self._perm]
-
-
 spread = res.systems["bs_spread"]
-rewired = RewiredBallAndStick(cfg.layout, w_A=spread.w_A, w_N=spread.w_N, noise_pA=cfg.noise_pA, perm_seed=3)
-print("Synapses per compartment (rewired):", rewired.synapses_per_compartment())
-print("Largest number of one group's synapses on a single compartment:",
-      max(np.bincount(rewired.compartment_of_channel[g * 8:(g + 1) * 8]).max() for g in range(8)))
-sync0 = [p for p in points if p["synchrony"] == 0.0]
-ctrl = run_paired({"bs_spread": spread, "bs_spread_rewired": rewired,
-                   "bs_clustered": res.systems["bs_clustered"]},
-                  family, sync0, input_seeds=res.run.input_seeds, n_noise=cfg.n_noise,
-                  noise_seed=cfg.seed + 10_000)
-ex = ctrl.excess_distance("van_rossum", tau_ms=cfg.van_rossum_tau_ms)["cells"]
-rw, cl = ex[0, 1], ex[0, 2]
+rewire_seeds = [0, 1, 2, 3]
+control_systems = {"bs_spread": spread, "bs_clustered": res.systems["bs_clustered"]}
+for k in rewire_seeds:
+    copy = BallAndStickNeuron(cfg.layout, placement="spread", rewire_seed=k,
+                              w_A=spread.w_A, w_N=spread.w_N, noise_pA=cfg.noise_pA)
+    comp = copy.compartment_of_channel.reshape(cfg.n_groups, cfg.synapses_per_group)
+    assert all(len(set(row)) == cfg.synapses_per_group for row in comp)
+    control_systems[f"rewired_{k}"] = copy
+ctrl = run_paired(control_systems, family, points, input_seeds=res.run.input_seeds,
+                  n_noise=cfg.n_noise, noise_seed=cfg.seed + 10_000)
+cn = ctrl.names
+ex = ctrl.excess_distance("van_rossum", tau_ms=cfg.van_rossum_tau_ms)["cells"]  # (S, S, P, I)
+s0 = sync == 0.0
+cl = ex[0, 1][s0]  # spread vs clustered, (clustering, inputs)
+rw_each = np.stack([ex[0, cn.index(f"rewired_{k}")][s0] for k in rewire_seeds])  # (copies, clust, inputs)
+rw = rw_each.mean(axis=0)  # floor: average over the re-wired copies, per input
+
 fig, ax = plt.subplots(figsize=(6, 3.8))
 for vals, lab, col in [(cl, "bs_spread vs bs_clustered", COLORS["bs_clustered"]),
-                       (rw, "bs_spread vs re-wired bs_spread", "grey")]:
+                       (rw, "bs_spread vs re-wired copies (mean of 4)", "grey")]:
     ax.errorbar(clust, vals.mean(1), yerr=vals.std(1, ddof=1) / np.sqrt(vals.shape[1]),
                 marker="o", color=col, label=lab, capsize=3)
+for k in range(len(rewire_seeds)):
+    ax.plot(clust, rw_each[k].mean(1), color="grey", lw=0.6, alpha=0.6)
 ax.axhline(0, color="k", lw=0.8)
 ax.set_xlabel("clustering (synchrony 0)")
 ax.set_ylabel("excess van Rossum distance")
@@ -370,10 +407,25 @@ ax.legend(fontsize=8)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "gate_a_rewired_control.png", dpi=120)
 plt.show()
-for c, a, b in zip(clust, cl, rw):
-    print(f"clustering {c:4.2f}: vs clustered {a.mean():5.2f} ± {a.std(ddof=1) / np.sqrt(a.size):4.2f}   "
-          f"vs re-wired {b.mean():5.2f} ± {b.std(ddof=1) / np.sqrt(b.size):4.2f}")
-print("Firing rates of the re-wired copy (Hz):", ctrl.rates_hz()[1])
+for j, c in enumerate(clust):
+    a_, b_ = cl[j], rw[j]
+    print(f"clustering {c:4.2f}: vs clustered {a_.mean():5.2f} ± {a_.std(ddof=1) / np.sqrt(a_.size):4.2f}   "
+          f"vs re-wired (mean of 4) {b_.mean():5.2f} ± {b_.std(ddof=1) / np.sqrt(b_.size):4.2f}   "
+          f"(single copies {rw_each[:, j].mean(1).min():4.2f} to {rw_each[:, j].mean(1).max():4.2f})")
+
+print()
+print("Firing rate at clustering 0 -> 1, synchrony 0 (Hz):")
+rates_c = ctrl.rates_hz()
+for k, name in enumerate(cn):
+    print(f"  {name:>13}: {rates_c[k, s0][0]:5.1f} -> {rates_c[k, s0][-1]:5.1f}")
+
+print()
+print("Classification against bs_spread (firing rates at all 10 points, inputs held out, 999 swaps):")
+groups = np.repeat(np.arange(cfg.n_inputs), cfg.n_noise)
+for name in cn[1:]:
+    r = separability(ctrl.signature_features("bs_spread"), ctrl.signature_features(name),
+                     groups=groups, n_permutations=cfg.n_permutations, seed=cfg.seed)
+    print(f"  bs_spread vs {name:>13}: accuracy {r['accuracy']:.2f}, p = {r['p_value']:.3f}")
 
 # %% [markdown]
 # ## Gate A result
@@ -390,46 +442,63 @@ print("Firing rates of the re-wired copy (Hz):", ctrl.rates_hz()[1])
 # fully determined by its seeds):
 #
 # * **E1 holds.** The baseline separates {`point`, `two_layer`} from
-#   {`bs_clustered`, `bs_spread`} perfectly (accuracy 1.00, p = 0.005): the
+#   {`bs_clustered`, `bs_spread`} perfectly (accuracy 1.00, p = 0.001): the
 #   dendrite lowers the input resistance from about 102 to 73 MΩ and the
-#   rate at 300 pA from about 63 to 27 Hz. Within each pair the baseline is
-#   identical and the classifier is at or below chance (accuracy 0.25,
-#   p ≥ 0.995).
+#   rate at 300 pA from about 63 to 27 Hz. Within each designed pair the
+#   two neurons' baseline rows are exact copies of each other, and the
+#   classifier scores exactly chance (accuracy 0.50, p = 1.000).
 # * **E2 holds.** From clustering 0 to 1 (synchrony 0), `point` goes from
-#   9.9 to 11.3 Hz and `bs_spread` from 10.1 to 10.7 Hz, while `two_layer`
-#   rises from 9.8 to 57.7 Hz and `bs_clustered` from 9.7 to 18.0 Hz. The
+#   9.8 to 9.4 Hz and `bs_spread` from 10.1 to 9.4 Hz, while `two_layer`
+#   rises from 9.7 to 55.1 Hz and `bs_clustered` from 9.2 to 17.8 Hz. The
 #   clustered ball-and-stick also becomes much more reliable in its spike
-#   timing (Schreiber reliability 0.41 to 0.85), while the spread one stays
-#   near 0.44. Timing reliability is therefore a second, independent
-#   signature of clustering sensitivity.
-# * **E3 holds.** The rate-based signature separates every pair with
-#   p = 0.005 (the smallest possible value with 199 shuffles). For the two
-#   pairs the baseline cannot separate: `point` versus `two_layer` with
-#   accuracy 1.00, and `bs_clustered` versus `bs_spread` with accuracy 0.83.
-#   Each classified trial is one frozen input and one noise repeat, run for
-#   4 seconds at each of the 10 family points (40 seconds of simulated
-#   time); longer or pooled trials were not tested. Adding the reference-input firing rate to the baseline does
-#   not change these verdicts.
+#   timing (Schreiber reliability about 0.45 to 0.84, read from the figure),
+#   while the spread one stays near 0.42. Timing reliability is therefore a
+#   second signature of sensitivity to clustering.
+# * **E3 holds, and survives a correction for multiple tests.** The
+#   classifier is always tested on a frozen input it never saw in training,
+#   and the p-values come from 999 label swaps within matched pairs. The
+#   rate-based signature separates every pair with p = 0.001, the smallest
+#   possible value. For the two pairs the baseline cannot separate,
+#   `point` versus `two_layer` reaches accuracy 1.00 and `bs_clustered`
+#   versus `bs_spread` reaches 0.83. Both stay below the Bonferroni
+#   threshold of 0.0042 for the 12 tests of the main table, and below
+#   0.0014 for all 36 tests of the three tables. Each classified trial is
+#   one frozen input and one noise repeat, run for 4 seconds at each of the
+#   10 family points (40 seconds of simulated time); longer or pooled
+#   trials were not tested. Adding the reference-input firing rate to the
+#   baseline does not change which pairs the signature separates; the
+#   stronger baseline itself weakly separates `bs_clustered` from
+#   `bs_spread` (accuracy 0.62, p = 0.021), which does not survive the
+#   correction.
 # * **E4 holds.** The firing rate on the reference input alone separates
-#   none of the pairs (accuracies 0.35 to 0.44, p ≥ 0.68), so the
+#   none of the pairs (accuracies 0.44 to 0.62, p ≥ 0.08), so the
 #   separation comes from the structure of the input family and not from
 #   different overall excitability.
 # * **E5 holds only in part.** The paired distance between `bs_clustered`
-#   and `bs_spread` grows with clustering, from 1.05 ± 0.08 at clustering 0
-#   to 4.37 ± 0.42 at clustering 1. But it is not at the noise floor at
-#   clustering 0, as expected. The control explains why: a randomly
-#   re-wired copy of `bs_spread`, which computes the same thing, is just as
-#   far from `bs_spread` at clustering 0 (1.21 ± 0.09) and stays between 1.2
-#   and 1.8 as clustering grows. On one frozen input, any change in which
-#   channel lands where changes the spike times. So the right floor for
-#   paired distances is a re-wired copy, not a second noise repeat. This
-#   floor was chosen after E5 failed, so it is a lesson for the next
-#   experiment rather than a pre-stated test. Above it, clustered versus
-#   spread is clearly separated from clustering 0.5 on (2.76 ± 0.27 against
-#   1.26 ± 0.07 at clustering 0.5; 4.30 ± 0.43 against 1.84 ± 0.08 at 1).
+#   and `bs_spread` grows with clustering, from 1.15 ± 0.07 at clustering 0
+#   to 4.12 ± 0.50 at clustering 1 (mean ± standard error over the 6
+#   frozen inputs). But it is not at the noise floor at clustering 0, as
+#   expected. The control shows why: 4 re-wired copies of `bs_spread`, in
+#   which each group still has one synapse on each compartment, are on
+#   average just as far from `bs_spread` at clustering 0 (1.19 ± 0.06) and
+#   stay between 1.11 and 1.20 at every clustering level (single copies
+#   1.01 to 1.34). On one frozen input, any change in which channel lands
+#   where changes the spike times. So the right floor for paired distances
+#   is a re-wired copy, not a second noise repeat. This floor was chosen
+#   after E5 failed, so it is a lesson for the next experiment rather than
+#   a pre-stated test. Above it, clustered versus spread is clearly
+#   separated from clustering 0.5 on (2.72 ± 0.36 against 1.11 ± 0.05 at
+#   clustering 0.5; 4.12 ± 0.50 against 1.17 ± 0.08 at 1).
+#   The re-wired copies are close to `bs_spread`, but not identical in how
+#   they respond to the family: their rates at clustering 0 are 8.1 to
+#   9.4 Hz against 10.1 Hz, and when the rate-based classifier is applied,
+#   three copies score exactly chance (accuracy 0.50, p ≥ 0.57) while one
+#   scores 0.67 (p = 0.012). That one is below 0.05 but not below the
+#   Bonferroni threshold for 5 comparisons (0.01). For comparison,
+#   `bs_clustered` scores 0.83 (p = 0.001) in the same test.
 # * **GLM cross-prediction agrees.** Every neuron's held-out spikes are
-#   predicted best by its own model (for example `bs_clustered`: 2.35 bits
-#   per spike by its own model against −0.03 by the `bs_spread` model).
+#   predicted best by its own model (for example `bs_clustered`: 2.31 bits
+#   per spike by its own model against −1.56 by the `bs_spread` model).
 #
 # **Limits of this result.** Each limit applies to the statement it is
 # attached to above, and these apply to the whole result:
